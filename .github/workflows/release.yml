@@ -1,0 +1,81 @@
+# .github/workflows/release.yml
+# Release workflow for nullwire - builds CLI binaries and creates GitHub releases
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-binaries:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            pkgTarget: node18-linux-x64
+            outputName: nullwire-linux-x64
+          - os: macos-latest
+            pkgTarget: node18-macos-x64
+            outputName: nullwire-macos-x64
+          - os: windows-latest
+            pkgTarget: node18-win-x64
+            outputName: nullwire-win-x64.exe
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build binary
+        run: npx pkg src/client/cli.js --targets ${{ matrix.pkgTarget }} --output dist/${{ matrix.outputName }}
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nullwire-${{ matrix.os }}
+          path: dist/${{ matrix.outputName }}
+
+  create-release:
+    needs: build-binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Prepare release assets
+        run: |
+          mkdir -p release-assets
+          find artifacts -type f -exec cp {} release-assets/ \;
+          chmod +x release-assets/nullwire-linux-x64 || true
+          chmod +x release-assets/nullwire-macos-x64 || true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
